@@ -11,6 +11,9 @@ const PRETURI = { 'mica': 25, 'medie': 32, 'mare': 40 };
 const TRANSPORT = 15;                // lei
 const PRAG_TRANSPORT_GRATUIT = 80;   // lei
  
+// Contextele scenariului de comandă
+const CONTEXTE_COMANDA = ['comanda-pizza', 'comanda-cantitate', 'comanda-nume', 'comanda-telefon', 'comanda-adresa'];
+ 
 // Reunește parametrii din contextele active și pe cei ai intenției curente
 function parametri(body) {
 const date = {};
@@ -26,14 +29,49 @@ const transport = subtotal >= PRAG_TRANSPORT_GRATUIT ? 0 : TRANSPORT;
 return { subtotal, transport, total: subtotal + transport };
 }
  
-// Aici ascultăm cererile de la Dialogflow
 app.post('/', (req, res) => {
 const body = req.body;
 const intentName = body.queryResult ? body.queryResult.intent.displayName : "Necunoscut";
 const session = body.session;
-console.log("Intent primit:", intentName);
+console.log(`\n🔔 Intent primit: ${intentName}`);
  
-// --- LOGICA PENTRU CALCULUL PREȚULUI ---
+// ----------------------------------------------------
+// LOGICA 1: ÎNREGISTRAREA COMENZII
+// ----------------------------------------------------
+if (intentName === 'Comanda - Adresa') {
+// pizza, mărimea, cantitatea, numele și telefonul au fost colectate în
+// intențiile anterioare și se află în contextele active; adresa vine acum
+const { pizza, marime, cantitate, nume, telefon, adresa } = parametri(body);
+let fulfillmentText;
+ 
+if (!Number.isInteger(cantitate) || cantitate < 1 || cantitate > 10) {
+fulfillmentText = 'Putem prelua între 1 și 10 pizza. Comanda nu a fost înregistrată; scrie „meniu” și reia comanda.';
+} else {
+const { subtotal, transport, total } = calculeaza(marime, cantitate);
+const nrComanda = 'PB-' + Date.now().toString().slice(-5);
+ 
+console.log('***********************************');
+console.log(`COMANDA ${nrComanda}: ${cantitate} x ${pizza} (${marime})`);
+console.log('Nume:', nume, 'Telefon:', telefon, 'Adresa:', adresa);
+console.log(`Subtotal: ${subtotal} lei, transport: ${transport} lei, total: ${total} lei`);
+console.log('***********************************');
+ 
+fulfillmentText = `Comanda ${nrComanda} a fost înregistrată: ${cantitate} × ${pizza} (${marime}). Total de plată: ${total} lei, transport inclus. O livrăm la adresa: ${adresa}. Poftă bună, ${nume}! 🍕\n\nDorești să revii la meniul principal sau să oferi feedback?`;
+}
+ 
+return res.json({
+fulfillmentText: fulfillmentText,
+outputContexts: [
+{ name: `${session}/contexts/secondary-menu`, lifespanCount: 5 },
+// închidem contextele comenzii, ca o comandă nouă să pornească de la zero
+...CONTEXTE_COMANDA.map(c => ({ name: `${session}/contexts/${c}`, lifespanCount: 0 }))
+]
+});
+}
+ 
+// ----------------------------------------------------
+// LOGICA 2: CALCULUL PREȚULUI
+// ----------------------------------------------------
 if (intentName === 'Calcul - Cantitate') {
 const { marime, cantitate } = parametri(body);
  
@@ -63,10 +101,10 @@ outputContexts: [
 });
 }
  
-// --- RĂSPUNS IMPLICIT ---
-res.json({ fulfillmentText: 'Salut! Serverul merge, dar nu am recunoscut comanda.' });
+// Răspuns implicit
+res.json({ fulfillmentText: 'Salut! Webhook-ul funcționează.' });
 });
  
 app.listen(PORT, () => {
-console.log(`Serverul a pornit pe portul ${PORT}. Aștept comenzi...`);
+console.log(`Serverul este live pe portul ${PORT}!`);
 });
